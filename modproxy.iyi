@@ -1,0 +1,15 @@
+module modproxy
+
+if Program.args.size != 1
+  puts "usage: modproxy proxy|sum|ingest|sequence"
+  exit 1
+end
+
+case Program.args[0]
+when "proxy", "sum", "ingest", "sequence"
+  puts "#{Program.args[0]} is not implemented in this skeleton"
+  exit 1
+else
+  puts "unknown command: #{Program.args[0]}"
+  exit 1
+end

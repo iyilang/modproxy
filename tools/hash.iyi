@@ -1,0 +1,14 @@
+module tools/hash
+
+import src/lines::{tree_hash, manifest_hash}
+import std/file::{File}
+
+if Program.args.size != 3
+  puts "usage: hash MODULE VERSION CHECKOUT"
+  exit 1
+end
+path = Program.args[0]
+version = Program.args[1]
+root = Program.args[2]
+puts "#{path} #{version} #{tree_hash(root)}"
+puts "#{path} #{version}/iyi.mod #{manifest_hash(File.read("#{root}/iyi.mod"))}"

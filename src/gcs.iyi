@@ -1,0 +1,42 @@
+module src/gcs
+
+pub struct ObjectValue
+  getter data : String
+  getter generation : Int64
+
+  def initialize(@data : String, @generation : Int64)
+  end
+end
+
+pub trait Store
+  abstract def get(key : String) : ObjectValue?
+  abstract def put_if_generation(key : String, value : String, generation : Int64) : Bool
+end
+
+pub class MemoryStore
+  @objects : Hash(String, ObjectValue)
+  @generation : Int64
+
+  def initialize
+    @objects = {} of String => ObjectValue
+    @generation = 0_i64
+  end
+end
+
+impl Store for MemoryStore
+  def get(key : String) : ObjectValue?
+    @objects[key]?
+  end
+
+  def put_if_generation(key : String, value : String, generation : Int64) : Bool
+    current = @objects[key]?
+    if current
+      return false if current.generation != generation
+    else
+      return false if generation != 0_i64
+    end
+    @generation += 1_i64
+    @objects[key] = ObjectValue.new(value, @generation)
+    true
+  end
+end

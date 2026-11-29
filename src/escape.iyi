@@ -1,0 +1,16 @@
+module src/escape
+
+import std/text
+
+pub def encode(path : String) : String
+  String.build do |buffer|
+    path.each_char do |c|
+      if c >= 'A' && c <= 'Z'
+        buffer << '!'
+        buffer << c.downcase
+      else
+        buffer << c
+      end
+    end
+  end
+end
