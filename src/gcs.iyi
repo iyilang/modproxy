@@ -1,5 +1,7 @@
 module src/gcs
 
+import std/mutex::{Mutex}
+
 pub struct ObjectValue
   getter data : String
   getter generation : Int64
@@ -14,29 +16,34 @@ pub trait Store
 end
 
 pub class MemoryStore
-  @objects : Hash(String, ObjectValue)
-  @generation : Int64
+  @objects : Mutex(Hash(String, ObjectValue))
 
   def initialize
-    @objects = {} of String => ObjectValue
-    @generation = 0_i64
+    @objects = Mutex.new { {} of String => ObjectValue }
   end
 end
 
 impl Store for MemoryStore
   def get(key : String) : ObjectValue?
-    @objects[key]?
+    @objects.get { |objects| objects[key]? }.or_panic
   end
 
   def put_if_generation(key : String, value : String, generation : Int64) : Bool
-    current = @objects[key]?
-    if current
-      return false if current.generation != generation
-    else
-      return false if generation != 0_i64
-    end
-    @generation += 1_i64
-    @objects[key] = ObjectValue.new(value, @generation)
-    true
+    @objects.get do |objects|
+      current = objects[key]?
+      if current
+        if current.generation == generation
+          objects[key] = ObjectValue.new(value, generation + 1_i64)
+          true
+        else
+          false
+        end
+      elsif generation == 0_i64
+        objects[key] = ObjectValue.new(value, 1_i64)
+        true
+      else
+        false
+      end
+    end.or_panic
   end
 end
