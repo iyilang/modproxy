@@ -1,0 +1,68 @@
+module src/gcs_rest
+
+import src/gcs::{Store, ObjectValue, ObjectEntry, ObjectPage}
+import std/http::{HTTP}
+import std/json::{JSON}
+import std/uri::{URI}
+
+pub class GCSStore
+  def initialize(@bucket : String, @api_origin : String = "https://storage.googleapis.com", @metadata_origin : String = "http://metadata.google.internal")
+  end
+
+  private def token : String
+    response = HTTP.get("#{@metadata_origin}/computeMetadata/v1/instance/service-accounts/default/token", {"Metadata-Flavor" => "Google"}).or_panic
+    raise "metadata token request failed: #{response.status}" unless response.status == 200
+    JSON.parse(response.body)["access_token"].as_s
+  end
+
+  private def headers : Hash(String, String)
+    {"Authorization" => "Bearer #{token}"}
+  end
+
+  private def object_url(key : String) : String
+    "#{@api_origin}/storage/v1/b/#{URI.encode_path_segment(@bucket)}/o/#{URI.encode_path_segment(key)}"
+  end
+end
+
+impl Store for GCSStore
+  def get(key : String) : ObjectValue?
+    auth = headers
+    response = HTTP.get(object_url(key), auth).or_panic
+    return nil if response.status == 404
+    raise "GCS metadata request failed: #{response.status}" unless response.status == 200
+    metadata = JSON.parse(response.body)
+    generation = metadata["generation"].as_s.to_i64
+    created = metadata["timeCreated"].as_s
+    body = HTTP.get("#{object_url(key)}?alt=media&generation=#{generation}", auth).or_panic
+    raise "GCS object request failed: #{body.status}" unless body.status == 200
+    ObjectValue.new(body.body, generation, created)
+  end
+
+  def put_if_generation(key : String, value : String, generation : Int64) : Bool
+    url = "#{@api_origin}/upload/storage/v1/b/#{URI.encode_path_segment(@bucket)}/o?uploadType=media&name=#{URI.encode(key)}&ifGenerationMatch=#{generation}"
+    auth = headers
+    auth["Content-Type"] = "application/octet-stream"
+    response = HTTP.post(url, value, auth).or_panic
+    return false if response.status == 412
+    raise "GCS upload failed: #{response.status}" unless response.status >= 200 && response.status < 300
+    true
+  end
+
+  def list(prefix : String, page_token : String, limit : Int32) : ObjectPage
+    raise "list limit must be positive" if limit <= 0
+    url = "#{@api_origin}/storage/v1/b/#{URI.encode_path_segment(@bucket)}/o?prefix=#{URI.encode(prefix)}&maxResults=#{limit}"
+    url += "&pageToken=#{URI.encode(page_token)}" unless page_token.empty?
+    response = HTTP.get(url, headers).or_panic
+    raise "GCS list failed: #{response.status}" unless response.status == 200
+    result = JSON.parse(response.body)
+    entries = [] of ObjectEntry
+    if items = result["items"]?
+      items.as_a.each do |item|
+        entries << ObjectEntry.new(item["name"].as_s, item["generation"].as_s.to_i64, item["timeCreated"].as_s)
+      end
+    end
+    token = result["nextPageToken"]?
+    next_token = token ? token.as_s : ""
+    ObjectPage.new(entries, next_token)
+  end
+end

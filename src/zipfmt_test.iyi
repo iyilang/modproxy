@@ -1,0 +1,15 @@
+module src/zipfmt_test
+
+import src/zipfmt::{archive}
+import std/dir::{Dir}
+import std/file::{File}
+
+root = "/tmp/modproxy-zipfmt-test"
+Dir.mkdir_p(root)
+File.write("#{root}/iyi.mod", "module example.com/test\n")
+first = archive(root, "example.com/test", "v1.0.0")
+second = archive(root, "example.com/test", "v1.0.0")
+assert first == second
+assert first.starts_with?("PK")
+File.delete("#{root}/iyi.mod")
+Dir.delete(root)

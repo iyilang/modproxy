@@ -1,0 +1,58 @@
+module src/gcs_rest_test
+
+import src/gcs_rest::{GCSStore}
+import src/gcs::{Store}
+import std/http::{HTTP, Server, Response}
+import std/socket::{IyiSocket}
+
+listener = IyiSocket.listen("127.0.0.1", 0)
+port = listener.local_port
+origin = "http://127.0.0.1:#{port}"
+group do |g|
+  g.spawn do
+    Server.serve(listener, workers: 1) do |req|
+      if req.path == "/stop"
+        listener.close
+        Response.new(200, "ok")
+      elsif req.path == "/computeMetadata/v1/instance/service-accounts/default/token"
+        if req.header("Metadata-Flavor") == "Google"
+          Response.new(200, "{\"access_token\":\"token\"}")
+        else
+          Response.new(403)
+        end
+      elsif req.header("Authorization") != "Bearer token"
+        Response.new(401)
+      elsif req.path.starts_with?("/upload/")
+        if (req.query || "").includes?("ifGenerationMatch=0")
+          Response.new(200, "{}")
+        else
+          Response.new(412)
+        end
+      elsif req.path.ends_with?("/o")
+        Response.new(200, "{\"items\":[{\"name\":\"mod/a\",\"generation\":\"7\",\"timeCreated\":\"2026-01-01T00:00:00Z\"}],\"nextPageToken\":\"next\"}")
+      elsif req.path.ends_with?("/missing")
+        Response.new(404)
+      elsif (req.query || "").includes?("alt=media")
+        Response.new(200, "bytes")
+      else
+        Response.new(200, "{\"generation\":\"7\",\"timeCreated\":\"2026-01-01T00:00:00Z\"}")
+      end
+    end
+    0
+  end
+  g.spawn do
+    store = GCSStore.new("bucket", origin, origin)
+    assert store.get("missing").nil?
+    object = store.get("mod/a") || raise "object not found"
+    assert object.data == "bytes"
+    assert object.generation == 7_i64
+    assert object.time_created == "2026-01-01T00:00:00Z"
+    assert store.put_if_generation("mod/a", "bytes", 0_i64)
+    assert !store.put_if_generation("mod/a", "bytes", 9_i64)
+    page = store.list("mod/", "", 1)
+    assert page.entries[0].key == "mod/a"
+    assert page.next_page_token == "next"
+    HTTP.get("#{origin}/stop").or_panic
+    0
+  end
+end

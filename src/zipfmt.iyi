@@ -1,0 +1,50 @@
+module src/zipfmt
+
+import std/dir::{Dir}
+import std/file::{File}
+import std/io::{Memory}
+import std/time::{Time}
+import std/zip::{ZipWriter, ZipMethod}
+
+pub ZIP_LIMIT = 30 * 1024 * 1024
+
+private def collect(root : String, prefix : String, files : Array(String)) : Nil
+  directory = prefix.empty? ? root : "#{root}/#{prefix}"
+  Dir.each_child(directory) do |entry|
+    next if prefix.empty? && entry == ".git"
+    raise "invalid archive path" if entry == "." || entry == ".." || entry.includes?("\\") || entry.includes?("\n") || entry.includes?("\r")
+    relative = prefix.empty? ? entry : "#{prefix}/#{entry}"
+    full = "#{root}/#{relative}"
+    raise "symbolic link in checkout: #{relative}" if File.symlink?(full)
+    if File.info(full, follow_symlinks: false).directory?
+      collect(root, relative, files)
+    else
+      files << relative
+    end
+  end
+end
+
+pub def archive(root : String, path : String, version : String) : String
+  files = [] of String
+  collect(root, "", files)
+  files.sort_in_place
+  names = {} of String => Bool
+  bytes = 22_i64
+  files.each do |file|
+    folded = file.downcase
+    raise "case-fold collision: #{file}" if names[folded]?
+    names[folded] = true
+    name = "#{path}@#{version}/#{file}"
+    bytes += File.info("#{root}/#{file}").size + 76 + 2 * name.bytesize
+    raise "zip exceeds 30 MiB" if bytes > ZIP_LIMIT
+  end
+  io = Memory.new
+  zip = ZipWriter.new(io)
+  files.each do |file|
+    zip.add("#{path}@#{version}/#{file}", File.read("#{root}/#{file}"), ZipMethod::Stored, Time.utc(1980, 1, 1))
+  end
+  zip.finish
+  result = io.to_s
+  raise "zip exceeds 30 MiB" if result.bytesize > ZIP_LIMIT
+  result
+end
