@@ -9,7 +9,7 @@ pub class GCSStore
   def initialize(@bucket : String, @api_origin : String = "https://storage.googleapis.com", @metadata_origin : String = "http://metadata.google.internal")
   end
 
-  private def token : String
+  pub def token : String
     response = HTTP.get("#{@metadata_origin}/computeMetadata/v1/instance/service-accounts/default/token", {"Metadata-Flavor" => "Google"}).or_panic
     raise "metadata token request failed: #{response.status}" unless response.status == 200
     JSON.parse(response.body)["access_token"].as_s

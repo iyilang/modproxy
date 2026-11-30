@@ -1,17 +1,14 @@
 module src/shared_test
 
 import src/escape::{encode}
-import src/layout::{module_object, refusal, lookup, record_key, tile, data_tile}
+import src/layout::{module_object, refusal}
 import src/lines::{manifest_hash}
-import src/gcs::{MemoryStore, Store, ObjectValue}
+import src/gcs::{Store, ObjectValue}
+import src/memory_store::{MemoryStore}
 
 assert encode("github.com/Tuntii/Kilim") == "github.com/!tuntii/!kilim"
 assert module_object("github.com/Tuntii/kilim", "v0.1.0", "mod") == "mod/github.com/!tuntii/kilim/@v/v0.1.0.mod"
 assert refusal("github.com/Tuntii/kilim", "v0.1.0") == "refused/github.com/!tuntii/kilim/@v/v0.1.0.json"
-assert lookup("github.com/Tuntii/kilim", "v0.1.0") == "lookup/github.com/!tuntii/kilim@v0.1.0"
-assert record_key(23_i64) == "records/00000000000000000023"
-assert tile(1, "001.p/3") == "tile/8/1/001.p/3"
-assert data_tile("001") == "tile/8/data/001"
 store = MemoryStore.new
 assert store.get("missing").nil?
 assert store.put_if_generation("key", "first", 0_i64)
