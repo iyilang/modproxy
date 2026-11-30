@@ -69,20 +69,30 @@ impl Store for MemoryStore
 
   def list(prefix : String, page_token : String, limit : Int32) : ObjectPage
     raise "list limit must be positive" if limit <= 0
-    @objects.get do |objects|
+    packed = @objects.get do |objects|
       keys = [] of String
       objects.each do |key, value|
         keys << key if key.starts_with?(prefix) && key > page_token
       end
       keys.sort_in_place
-      entries = [] of ObjectEntry
-      keys.each do |key|
-        break if entries.size >= limit
-        value = objects[key]
-        entries << ObjectEntry.new(key, value.generation, value.time_created)
+      String.build do |buffer|
+        count = 0
+        keys.each do |key|
+          break if count > limit
+          value = objects[key]
+          buffer << key << '\0' << value.generation.to_s << '\0' << value.time_created << '\0'
+          count += 1
+        end
       end
-      next_token = keys.size > entries.size ? entries[entries.size - 1].key : ""
-      ObjectPage.new(entries, next_token)
     end.or_panic
+    fields = packed.split('\0')
+    entries = [] of ObjectEntry
+    i = 0
+    while i + 2 < fields.size && entries.size < limit
+      entries << ObjectEntry.new(fields[i], fields[i + 1].to_i64, fields[i + 2])
+      i += 3
+    end
+    next_token = i + 2 < fields.size ? entries[entries.size - 1].key : ""
+    ObjectPage.new(entries, next_token)
   end
 end

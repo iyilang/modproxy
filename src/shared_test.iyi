@@ -22,3 +22,14 @@ assert store.put_if_generation("key", "second", first.generation)
 assert !store.put_if_generation("key", "third", first.generation)
 assert (store.get("key") || ObjectValue.new("", 0_i64)).data == "second"
 assert manifest_hash("") == "h2:1df3ef9c18b27ed1af08dc5e095c947708ecdf138b9b87a2c8fa493ed5860f9e"
+assert store.put_if_generation("mod/b", "b", 0_i64)
+assert store.put_if_generation("mod/a", "a", 0_i64)
+page = store.list("mod/", "", 1)
+assert page.entries.size == 1
+assert page.entries[0].key == "mod/a"
+assert !page.entries[0].time_created.empty?
+assert page.next_page_token == "mod/a"
+page2 = store.list("mod/", page.next_page_token, 1)
+assert page2.entries.size == 1
+assert page2.entries[0].key == "mod/b"
+assert page2.next_page_token == ""
