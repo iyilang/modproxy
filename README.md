@@ -4,7 +4,11 @@ An iyi module proxy and checksum database. This repository is for staging only; 
 
 The R6 equality gate compares canonical h2 checksum lines against iyi 0.22.0 before proxy output can be trusted.
 
-The skeleton does not serve requests or ingest packages. `corpus.txt` records
-the tags returned by the catalog repositories, including non-module tags.
-The equality gate currently checks fixtures and two db releases. iyi 0.22.0
-rejects uppercase module paths, including the Tuntii catalog entries.
+`corpus.txt` records the catalog tags, including tags that are not module
+versions. The equality gate compares the extracted ingest archive and manifest
+with `iyi get` for lowercase paths; iyi 0.22.0 rejects uppercase paths.
+
+The index accepts an inclusive `since` timestamp. Resume at the last timestamp
+and deduplicate by path and version. Its limit defaults to 2000 and is capped
+at 2000. A group of more than 2000 entries with exactly the same timestamp
+cannot be paged past with this interface, as with Go's index.

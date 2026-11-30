@@ -1,0 +1,188 @@
+module src/proxy
+
+import src/gcs::{Store, ObjectEntry}
+import std/http::{HTTP, Response}
+import std/json::{JSON}
+import std/semantic_version::{SemanticVersion}
+import std/time::{Time, TimeParseError}
+import std/uri::{URI}
+
+private def response(status : Int32, body : String, cache : String = "no-store") : Response
+  Response.new(status, body, {"X-Robots-Tag" => "noindex, nofollow", "Cache-Control" => cache})
+end
+
+private def valid_path(path : String) : Bool
+  return false if path.empty? || path.starts_with?("/") || path.ends_with?("/")
+  path.split('/').each do |part|
+    return false if part.empty? || part == "." || part == ".."
+    escaped = false
+    part.each_char do |c|
+      if escaped
+        return false unless c >= 'a' && c <= 'z'
+        escaped = false
+      elsif c == '!'
+        escaped = true
+      elsif !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == '~')
+        return false
+      end
+    end
+    return false if escaped
+  end
+  true
+end
+
+private def decode(path : String) : String
+  String.build do |buffer|
+    escaped = false
+    path.each_char do |c|
+      if escaped
+        buffer << c.upcase
+        escaped = false
+      elsif c == '!'
+        escaped = true
+      else
+        buffer << c
+      end
+    end
+  end
+end
+
+pub class Proxy(S)
+  def initialize(@store : S, @sum_origin : String)
+  end
+
+  private def objects(prefix : String) : Array(ObjectEntry)
+    entries = [] of ObjectEntry
+    token = ""
+    loop do
+      page = @store.list(prefix, token, 1000)
+      page.entries.each { |entry| entries << entry }
+      token = page.next_page_token
+      break if token.empty?
+    end
+    entries
+  end
+
+  private def infos(path : String) : Array(String)
+    prefix = "mod/#{path}/@v/"
+    versions = [] of String
+    objects(prefix).each do |entry|
+      next unless entry.key.ends_with?(".info")
+      name = entry.key[prefix.size, entry.key.size - prefix.size - 5]
+      next unless name.starts_with?("v") && SemanticVersion.valid?(name[1, name.size - 1])
+      versions << name
+    end
+    versions.sort_in_place do |a, b|
+      SemanticVersion.parse(a[1, a.size - 1]) <=> SemanticVersion.parse(b[1, b.size - 1])
+    end
+    versions
+  end
+
+  def handle(path : String, query : String = "") : Response
+    if path.starts_with?("/sumdb/sum-staging.iyi.dev/")
+      suffix = path["/sumdb/sum-staging.iyi.dev".size, path.size - "/sumdb/sum-staging.iyi.dev".size]
+      return response(404, "not found\n") unless suffix == "/supported" || suffix == "/latest" || suffix.starts_with?("/lookup/") || suffix.starts_with?("/tile/")
+      remote = HTTP.get("#{@sum_origin}#{suffix}").or_panic
+      result = response(remote.status, remote.body, remote.header("Cache-Control") || "no-store")
+      if content_type = remote.header("Content-Type")
+        result.headers["Content-Type"] = content_type
+      end
+      return result
+    end
+    if path == "/index"
+      since = ""
+      has_since = false
+      limit = 2000
+      query.split('&').each do |part|
+        bits = part.split('=', 2)
+        next unless bits.size == 2
+        if bits[0] == "since"
+          value = URI.decode_www_form?(bits[1])
+          return response(400, "invalid since\n") unless value
+          since = value
+          has_since = true
+        end
+        if bits[0] == "limit"
+          parsed = bits[1].to_i?
+          return response(400, "invalid limit\n") unless parsed && parsed > 0
+          limit = parsed > 2000 ? 2000 : parsed
+        end
+      end
+      since_time : Time? = nil
+      if has_since
+        return response(400, "invalid since\n") unless since.includes?("T")
+        parsed_since = Time::Format::RFC_3339.parse(since)
+        return response(400, "invalid since\n") if parsed_since.is_a?(TimeParseError)
+        since_time = parsed_since
+      end
+      entries = objects("mod/")
+      entries.sort_in_place do |a, b|
+        order = Time::Format::RFC_3339.parse(a.time_created).or_panic <=> Time::Format::RFC_3339.parse(b.time_created).or_panic
+        if order == 0
+          a_parts = a.key[4, a.key.size - 4].split("/@v/")
+          b_parts = b.key[4, b.key.size - 4].split("/@v/")
+          path_order = decode(a_parts[0]) <=> decode(b_parts[0])
+          path_order == 0 ? a.key <=> b.key : path_order
+        else
+          order
+        end
+      end
+      lines = String.build do |buffer|
+        count = 0
+        entries.each do |entry|
+          next unless entry.key.ends_with?(".info")
+          if since_time
+            created = Time::Format::RFC_3339.parse(entry.time_created).or_panic
+            next if created < since_time
+          end
+          parts = entry.key[4, entry.key.size - 4].split("/@v/")
+          next unless parts.size == 2
+          version = parts[1][0, parts[1].size - 5]
+          buffer << "{\"Path\":" << JSON.to_json(decode(parts[0])) << ",\"Version\":" << JSON.to_json(version) << ",\"Timestamp\":" << JSON.to_json(entry.time_created) << "}\n"
+          count += 1
+          break if count >= limit
+        end
+      end
+      return response(200, lines, "public, max-age=60, s-maxage=60")
+    end
+    return response(404, "not found\n") unless path.starts_with?("/")
+    relative = path[1, path.size - 1]
+    if relative.ends_with?("/@latest")
+      module_path = relative[0, relative.size - 8]
+      return response(404, "not found\n") unless valid_path(module_path)
+      versions = infos(module_path)
+      return response(404, "not found\n") if versions.empty?
+      chosen = versions[versions.size - 1]
+      versions.reverse_each do |version|
+        if !version.includes?("-")
+          chosen = version
+          break
+        end
+      end
+      info = @store.get("mod/#{module_path}/@v/#{chosen}.info")
+      return info ? response(200, info.data, "public, max-age=60, s-maxage=60") : response(404, "not found\n")
+    end
+    parts = relative.split("/@v/")
+    return response(404, "not found\n") unless parts.size == 2 && valid_path(parts[0])
+    module_path = parts[0]
+    name = parts[1]
+    if name == "list"
+      versions = infos(module_path)
+      return response(404, "not found\n") if versions.empty?
+      return response(200, versions.join("\n") + "\n", "public, max-age=60, s-maxage=60")
+    end
+    extension = name.ends_with?(".info") ? ".info" : (name.ends_with?(".mod") ? ".mod" : (name.ends_with?(".zip") ? ".zip" : ""))
+    return response(404, "not found\n") if extension.empty?
+    version = name[0, name.size - extension.size]
+    return response(404, "not found\n") unless version.starts_with?("v") && SemanticVersion.valid?(version[1, version.size - 1])
+    refused = @store.get("refused/#{module_path}/@v/#{version}.json")
+    return response(410, refused.data) if refused
+    info = @store.get("mod/#{module_path}/@v/#{version}.info")
+    return response(404, "not found\n") unless info
+    object = extension == ".info" ? info : @store.get("mod/#{module_path}/@v/#{name}")
+    return response(404, "not found\n") unless object
+    return response(410, "zip exceeds 30 MiB\n") if extension == ".zip" && object.data.bytesize > 30 * 1024 * 1024
+    return response(410, "iyi.mod exceeds 16 MiB\n") if extension == ".mod" && object.data.bytesize > 16 * 1024 * 1024
+    response(200, object.data, "public, max-age=31536000, immutable, s-maxage=31536000")
+  end
+end

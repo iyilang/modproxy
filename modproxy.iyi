@@ -1,12 +1,44 @@
 module modproxy
 
+import src/gcs_rest::{GCSStore}
+import src/ingest::{Ingester}
+import src/proxy::{Proxy}
+import std/env::{ENV}
+import std/file::{File}
+import std/http::{Server, Response}
+import std/socket::{IyiSocket}
+
 if Program.args.size != 1
   puts "usage: modproxy proxy|sum|ingest|sequence"
   exit 1
 end
 
 case Program.args[0]
-when "proxy", "sum", "ingest", "sequence"
+when "proxy"
+  store = GCSStore.new(ENV["PROXY_BUCKET"])
+  proxy = Proxy.new(store, ENV["SUM_ORIGIN"])
+  port = (ENV["PORT"]? || "8080").to_i
+  listener = IyiSocket.listen("0.0.0.0", port)
+  Server.serve(listener, workers: 1) do |request|
+    if request.method == "GET" || request.method == "HEAD"
+      proxy.handle(request.path, request.query || "")
+    else
+      Response.new(405, "method not allowed\n", {"X-Robots-Tag" => "noindex, nofollow", "Cache-Control" => "no-store"})
+    end
+  end
+when "ingest"
+  store = GCSStore.new(ENV["PROXY_BUCKET"])
+  ingester = Ingester.new(store)
+  failed = false
+  File.read("corpus.txt").each_line do |line|
+    fields = line.split(' ')
+    next if fields.size != 2
+    result = ingester.ingest(fields[0], fields[1])
+    puts "#{fields[0]} #{fields[1]}: #{result}"
+    failed = true if result.starts_with?("clone failed:") || result.starts_with?("conflicting ") || result.starts_with?("could not ")
+  end
+  exit 1 if failed
+when "sum", "sequence"
   puts "#{Program.args[0]} is not implemented in this skeleton"
   exit 1
 else

@@ -1,6 +1,6 @@
 module src/zipfmt_test
 
-import src/zipfmt::{archive}
+import src/zipfmt::{archive, check}
 import std/dir::{Dir}
 import std/file::{File}
 
@@ -10,6 +10,9 @@ File.write("#{root}/iyi.mod", "module example.com/test\n")
 first = archive(root, "example.com/test", "v1.0.0")
 second = archive(root, "example.com/test", "v1.0.0")
 assert first == second
+File.write("#{root}/large", "x" * (30 * 1024 * 1024))
+assert check(root, "example.com/test", "v1.0.0") == "zip exceeds 30 MiB"
+File.delete("#{root}/large")
 assert first.starts_with?("PK")
 File.delete("#{root}/iyi.mod")
 Dir.delete(root)

@@ -1,0 +1,32 @@
+module src/index_test
+
+import src/proxy::{Proxy}
+import src/memory_store::{MemoryStore}
+
+tied = "2026-01-01T00:00:00Z"
+store = MemoryStore.new
+store.seed("mod/example.com/c/@v/v1.0.0.info", "{}", tied)
+store.seed("mod/example.com/a/@v/v1.0.0.info", "{}", tied)
+store.seed("mod/example.com/b/@v/v1.0.0.info", "{}", tied)
+proxy = Proxy.new(store, "http://localhost")
+first = proxy.handle("/index", "limit=2").body
+assert first.lines.size == 2
+assert first.lines[0].includes?("example.com/a")
+assert first.lines[1].includes?("example.com/b")
+assert first == proxy.handle("/index", "limit=2").body
+resumed = proxy.handle("/index", "since=2026-01-01T00%3A00%3A00Z&limit=3").body
+assert resumed.lines.size == 3
+assert resumed.lines[0] == first.lines[0]
+assert resumed.lines[1] == first.lines[1]
+assert resumed.lines[2].includes?("example.com/c")
+assert (first.lines + resumed.lines).uniq.size == 3
+assert proxy.handle("/index", "since=bad").status == 400
+assert proxy.handle("/index", "since=").status == 400
+
+many = MemoryStore.new
+2001.times do |i|
+  many.seed("mod/example.com/pkg#{i}/@v/v1.0.0.info", "{}", tied)
+end
+large = Proxy.new(many, "http://localhost")
+assert large.handle("/index", "limit=9999").body.lines.size == 2000
+assert large.handle("/index").body.lines.size == 2000

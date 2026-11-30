@@ -8,36 +8,52 @@ import std/zip::{ZipWriter, ZipMethod}
 
 pub ZIP_LIMIT = 30 * 1024 * 1024
 
-private def collect(root : String, prefix : String, files : Array(String)) : Nil
+private def collect(root : String, prefix : String, files : Array(String)) : String
   directory = prefix.empty? ? root : "#{root}/#{prefix}"
   Dir.each_child(directory) do |entry|
     next if prefix.empty? && entry == ".git"
-    raise "invalid archive path" if entry == "." || entry == ".." || entry.includes?("\\") || entry.includes?("\n") || entry.includes?("\r")
+    return "invalid archive path" if entry == "." || entry == ".." || entry.includes?("\\") || entry.includes?("\n") || entry.includes?("\r")
     relative = prefix.empty? ? entry : "#{prefix}/#{entry}"
     full = "#{root}/#{relative}"
-    raise "symbolic link in checkout: #{relative}" if File.symlink?(full)
+    return "symbolic link in checkout: #{relative}" if File.symlink?(full)
     if File.info(full, follow_symlinks: false).directory?
-      collect(root, relative, files)
+      reason = collect(root, relative, files)
+      return reason unless reason.empty?
     else
       files << relative
     end
   end
+  ""
+end
+
+pub def check(root : String, path : String, version : String) : String
+  files = [] of String
+  reason = collect(root, "", files)
+  return reason unless reason.empty?
+  names = {} of String => String
+  bytes = 22_i64
+  files.each do |file|
+    relative = ""
+    file.split('/').each do |component|
+      relative = relative.empty? ? component : "#{relative}/#{component}"
+      folded = relative.downcase
+      previous = names[folded]?
+      return "case-fold collision: #{relative}" if previous && previous != relative
+      names[folded] = relative
+    end
+    name = "#{path}@#{version}/#{file}"
+    bytes += File.info("#{root}/#{file}").size + 76 + 2 * name.bytesize
+    return "zip exceeds 30 MiB" if bytes > ZIP_LIMIT
+  end
+  ""
 end
 
 pub def archive(root : String, path : String, version : String) : String
+  reason = check(root, path, version)
+  raise reason unless reason.empty?
   files = [] of String
   collect(root, "", files)
   files.sort_in_place
-  names = {} of String => Bool
-  bytes = 22_i64
-  files.each do |file|
-    folded = file.downcase
-    raise "case-fold collision: #{file}" if names[folded]?
-    names[folded] = true
-    name = "#{path}@#{version}/#{file}"
-    bytes += File.info("#{root}/#{file}").size + 76 + 2 * name.bytesize
-    raise "zip exceeds 30 MiB" if bytes > ZIP_LIMIT
-  end
   io = Memory.new
   zip = ZipWriter.new(io)
   files.each do |file|
