@@ -1,0 +1,60 @@
+module src/ed25519key
+
+import std/base64::{Base64, Base64Error}
+import std/http::{HTTP}
+import std/json::{JSON}
+
+pub trait SecretSource
+  abstract def read_seed : String
+end
+
+pub class SecretManager
+  def initialize(@resource : String, @token : String, @origin : String = "https://secretmanager.googleapis.com")
+  end
+end
+
+pub def from_metadata(secret_id : String, token : String, metadata_origin : String = "http://metadata.google.internal", api_origin : String = "https://secretmanager.googleapis.com") : SecretManager
+  raise "SUMDB_SIGNING_KEY_SECRET must be a secret ID" if secret_id.empty? || secret_id.includes?("/") || secret_id.includes?("?") || secret_id.includes?("#")
+  response = HTTP.get("#{metadata_origin}/computeMetadata/v1/project/project-id", {"Metadata-Flavor" => "Google"}).or_panic
+  raise "metadata project-id request failed: #{response.status}" unless response.status == 200
+  project = response.body.strip
+  raise "metadata returned invalid project ID" if project.empty? || project.includes?("/") || project.includes?("?") || project.includes?("#")
+  SecretManager.new("projects/#{project}/secrets/#{secret_id}/versions/latest", token, api_origin)
+end
+
+impl SecretSource for SecretManager
+  def read_seed : String
+    raise "invalid Secret Manager version resource" unless @resource.starts_with?("projects/") && @resource.includes?("/secrets/") && @resource.includes?("/versions/") && !@resource.includes?("?") && !@resource.includes?("#")
+    response = HTTP.get("#{@origin}/v1/#{@resource}:access", {"Authorization" => "Bearer #{@token}"}).or_panic
+    raise "Secret Manager access failed: #{response.status}" unless response.status == 200
+    encoded = JSON.parse(response.body)["payload"]["data"].as_s
+    decoded = Base64.decode_secret(encoded)
+    raise "invalid Secret Manager payload" if decoded.is_a?(Base64Error)
+    seed_from_pem(String.new(decoded.as(Array(UInt8))))
+  end
+end
+
+# OpenSSL's unencrypted Ed25519 PKCS#8 PrivateKeyInfo, RFC 8410 section 7.
+pub def seed_from_pem(pem : String) : String
+  lines = pem.lines
+  raise "invalid Ed25519 private key PEM" unless lines.size >= 3
+  raise "invalid Ed25519 private key PEM" unless lines[0] == ("-" * 5 + "BEGIN PRIVATE KEY" + "-" * 5)
+  raise "invalid Ed25519 private key PEM" unless lines[lines.size - 1] == ("-" * 5 + "END PRIVATE KEY" + "-" * 5)
+  body = ""
+  i = 1
+  while i < lines.size - 1
+    body += lines[i]
+    i += 1
+  end
+  decoded = Base64.decode_secret(body)
+  raise "invalid Ed25519 private key encoding" if decoded.is_a?(Base64Error)
+  bytes = decoded.as(Array(UInt8))
+  prefix = [0x30_u8, 0x2e_u8, 0x02_u8, 0x01_u8, 0x00_u8, 0x30_u8, 0x05_u8, 0x06_u8, 0x03_u8, 0x2b_u8, 0x65_u8, 0x70_u8, 0x04_u8, 0x22_u8, 0x04_u8, 0x20_u8]
+  raise "invalid Ed25519 private key structure" unless bytes.size == 48
+  i = 0
+  while i < prefix.size
+    raise "invalid Ed25519 private key structure" unless bytes[i] == prefix[i]
+    i += 1
+  end
+  String.new(bytes, 16, 32)
+end

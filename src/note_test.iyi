@@ -1,0 +1,11 @@
+module src/note_test
+
+import std/base64::{Base64}
+import std/curve25519::{Ed25519}
+import src/note::{verifier_key, sign_checkpoint}
+
+seed = Base64.decode("nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=")
+assert Base64.encode(Ed25519.public_key(seed)) == "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
+assert Base64.encode(Ed25519.sign(seed, "")) == "5VZDAMNgrHKQhuLMgG6CioSHfx645dl02HPgZSJJAVVfuIIVkKM7rMYeOXAc+bRr0lv18FlbviRlUUFDjnoQCw=="
+assert verifier_key(seed).starts_with?("sum-staging.iyi.dev+")
+assert sign_checkpoint(seed, 0_i64, "a" * 32).starts_with?("sum-staging.iyi.dev\n0\n")

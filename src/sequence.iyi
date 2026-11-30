@@ -1,0 +1,228 @@
+module src/sequence
+
+import src/gcs::{Store}
+import src/sum_layout::{record_key, lookup, tile, data_tile}
+import src/note::{sign_checkpoint}
+import src/tlog::{leaf_hash, tree_hash}
+import src/escape::{encode}
+import src/lines::{manifest_hash}
+import src/note::{verifier_key}
+import std/digest::{SHA256}
+import std/http::{HTTP}
+import std/json::{JSON}
+import std/zip::{ZipReader}
+import std/uri::{URI}
+
+private def fetch(url : String) : String
+  response = HTTP.get(url).or_panic
+  raise "proxy request failed: HTTP #{response.status}" unless response.status == 200
+  response.body
+end
+
+pub def archive_hash(path : String, version : String, archive : String, manifest : String) : String
+  zip = ZipReader.open(archive, 30_i64 * 1024 * 1024).or_panic
+  prefix = "#{path}@#{version}/"
+  entries = {} of String => String
+  names = [] of String
+  found_manifest = false
+  folded_names = {} of String => Bool
+  zip.entries.each do |entry|
+    raise "unexpected archive prefix" unless entry.name.starts_with?(prefix)
+    relative = entry.name[prefix.size, entry.name.size - prefix.size]
+    raise "invalid archive path" if relative.empty? || relative.starts_with?("/") || relative.split("/").includes?("..") || relative.split("/").includes?(".") || relative.includes?("\\") || relative.includes?("\n") || relative.includes?("\r")
+    raise "duplicate archive path" if entries[relative]? || folded_names[relative.downcase]?
+    content = zip.read(entry).or_panic
+    if relative == "iyi.mod"
+      raise "archive manifest differs from proxy manifest" unless content == manifest
+      found_manifest = true
+    end
+    folded_names[relative.downcase] = true
+    entries[relative] = SHA256.hexdigest(content)
+    names << relative
+  end
+  raise "archive has no manifest" unless found_manifest
+  names.sort_in_place
+  digest = SHA256.new
+  names.each { |name| digest.update("#{entries[name]} f #{name}\n") }
+  "h2:#{digest.hexfinal}"
+end
+
+pub def sequence_version(store : Store, seed : String, origin : String, path : String, version : String) : Int64
+  raise "invalid module path in proxy index" if path.empty? || path.starts_with?("/") || path.ends_with?("/") || path.split("/").includes?("..") || path.split("/").includes?(".") || path.includes?("//") || path.includes?("?") || path.includes?("#") || path.includes?("%") || path.includes?("\\") || path.includes?(" ") || path.includes?("\n")
+  raise "invalid version in proxy index" if version.empty? || version.includes?("/") || version.includes?("?") || version.includes?("#") || version.includes?("%") || version.includes?("\\") || version.includes?(" ") || version.includes?("\n")
+  base = "#{origin}/#{encode(path)}/@v/#{version}"
+  manifest = fetch("#{base}.mod")
+  archive = fetch("#{base}.zip")
+  tree = archive_hash(path, version, archive, manifest)
+  record = "#{path} #{version} #{tree}\n#{path} #{version}/iyi.mod #{manifest_hash(manifest)}\n"
+  append_one(store, seed, record)
+end
+
+pub def run(store : Store, seed : String, origin : String, page_limit : Int32 = 2000) : Nil
+  raise "PROXY_ORIGIN must not be empty" if origin.empty?
+  raise "invalid proxy index page limit" unless page_limit > 0 && page_limit <= 2000
+  put_immutable(store, "key", "#{verifier_key(seed)}\n")
+  seen = {} of String => Bool
+  since = ""
+  loop do
+    url = "#{origin}/index?limit=#{page_limit}"
+    url += "&since=#{URI.encode(since)}" unless since.empty?
+    rows = fetch(url).lines.reject { |line| line.empty? }
+    added = 0
+    rows.each do |line|
+      item = JSON.parse(line)
+      path = item["Path"].as_s
+      version = item["Version"].as_s
+      since = item["Timestamp"].as_s
+      identity = "#{path}\0#{version}"
+      next if seen[identity]?
+      sequence_version(store, seed, origin, path, version)
+      seen[identity] = true
+      added += 1
+    end
+    break if rows.size < page_limit
+    raise "proxy index cannot advance past a full page of identical timestamps" if added == 0
+  end
+end
+
+private def tile_number(number : Int32) : String
+  value = number
+  part = (value % 1000).to_s
+  result = "#{"0" * (3 - part.size)}#{part}"
+  value //= 1000
+  while value > 0
+    part = (value % 1000).to_s
+    result = "x#{"0" * (3 - part.size)}#{part}/#{result}"
+    value //= 1000
+  end
+  result
+end
+
+private def tile_path(level : String, size : Int32) : String
+  index = (size - 1) // 256
+  width = size - index * 256
+  path = level == "data" ? data_tile(tile_number(index)) : tile(level.to_i, tile_number(index))
+  width == 256 ? path : "#{path}.p/#{width}"
+end
+
+private def records(store : Store, count : Int32) : Array(String)
+  values = [] of String
+  i = 0
+  while i < count
+    value = store.get(record_key(i.to_i64))
+    raise "missing published record #{i}" unless value
+    values << value.data
+    i += 1
+  end
+  values
+end
+
+private def hashes(values : Array(String)) : Array(String)
+  leaves = [] of String
+  values.each { |value| leaves << leaf_hash(value) }
+  leaves
+end
+
+private def write_tiles(store : Store, values : Array(String), leaves : Array(String)) : Nil
+  data = ""
+  start = ((values.size - 1) // 256) * 256
+  i = start
+  while i < values.size
+    data += "#{values[i]}\n"
+    i += 1
+  end
+  put_immutable(store, tile_path("data", values.size), data)
+  level = 0
+  current = leaves
+  while !current.empty?
+    start = ((current.size - 1) // 256) * 256
+    tile = ""
+    i = start
+    while i < current.size
+      tile += current[i]
+      i += 1
+    end
+    put_immutable(store, tile_path(level.to_s, current.size), tile)
+    next_level = [] of String
+    i = 0
+    while i + 256 <= current.size
+      next_level << tree_hash(current[i, 256])
+      i += 256
+    end
+    current = next_level
+    level += 1
+  end
+end
+
+private def lookup_key(record : String) : String
+  lines = record.lines
+  raise "invalid checksum record" unless lines.size == 2 && record.ends_with?("\n")
+  first = lines[0].split(" ")
+  second = lines[1].split(" ")
+  raise "invalid checksum record" unless first.size == 3 && second.size == 3
+  raise "invalid checksum record" unless first[0] == second[0] && second[1] == "#{first[1]}/iyi.mod"
+  lookup(first[0], first[1])
+end
+
+# A candidate is the complete, newline-terminated two-line checksum record.
+# Every writer adopts the reserved record before creating any dependent object.
+pub def append_one(store : Store, seed : String, candidate : String) : Int64
+  candidate_key = lookup_key(candidate)
+  loop do
+    latest = store.get("latest")
+    generation = latest ? latest.generation : 0_i64
+    count = latest ? latest.data.lines[1].to_i : 0
+    raise "negative checkpoint size" if count < 0
+    values = records(store, count)
+    leaves = hashes(values)
+    if latest
+      expected = sign_checkpoint(seed, count.to_i64, tree_hash(leaves))
+      raise "latest checkpoint does not match stored records" unless latest.data == expected
+    end
+    prior = store.get(candidate_key)
+    if prior
+      prior_id = prior.data.lines[0].to_i
+      raise "invalid lookup record id" if prior_id < 0
+      if prior_id < count
+        raise "conflicting checksum record" unless values[prior_id] == candidate && prior.data.starts_with?("#{prior_id}\n#{candidate}\n")
+        return prior_id.to_i64
+      end
+    end
+    record = reserve(store, count.to_i64, candidate)
+    record_key = lookup_key(record)
+    values << record
+    leaves << leaf_hash(record)
+    checkpoint = sign_checkpoint(seed, values.size.to_i64, tree_hash(leaves))
+    write_tiles(store, values, leaves)
+    put_immutable(store, record_key, "#{count}\n#{record}\n#{checkpoint}")
+    if store.put_if_generation("latest", checkpoint, generation)
+      return count.to_i64 if record == candidate
+      next
+    end
+    # If another writer published this very reservation, the operation is done.
+    next_latest = store.get("latest")
+    if next_latest && next_latest.data.lines[1].to_i > count
+      return count.to_i64 if record == candidate
+    end
+  end
+end
+
+# A reserved record is the authority for its index, including after a crash.
+pub def reserve(store : Store, id : Int64, candidate : String) : String
+  key = record_key(id)
+  if store.put_if_generation(key, candidate, 0_i64)
+    candidate
+  else
+    existing = store.get(key)
+    raise "reserved record disappeared" unless existing
+    existing.data
+  end
+end
+
+# Immutable artifacts may be repaired idempotently, but never overwritten.
+pub def put_immutable(store : Store, key : String, bytes : String) : Nil
+  return if store.put_if_generation(key, bytes, 0_i64)
+  existing = store.get(key)
+  raise "immutable object disappeared: #{key}" unless existing
+  raise "corrupt immutable object: #{key}" unless existing.data == bytes
+end

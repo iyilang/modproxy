@@ -1,0 +1,26 @@
+module src/tlog
+
+import std/digest::{SHA256}
+
+pub def leaf_hash(record : String) : String
+  String.new(SHA256.hash_bytes("\x00#{record}"))
+end
+
+pub def node_hash(left : String, right : String) : String
+  raise "invalid Merkle node" unless left.bytesize == 32 && right.bytesize == 32
+  String.new(SHA256.hash_bytes("\x01#{left}#{right}"))
+end
+
+private def subtree(leaves : Array(String), start : Int32, count : Int32) : String
+  return leaves[start] if count == 1
+  split = 1
+  while split * 2 < count
+    split *= 2
+  end
+  node_hash(subtree(leaves, start, split), subtree(leaves, start + split, count - split))
+end
+
+pub def tree_hash(leaves : Array(String)) : String
+  return String.new(SHA256.hash_bytes("")) if leaves.empty?
+  subtree(leaves, 0, leaves.size)
+end

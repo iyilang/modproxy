@@ -1,0 +1,22 @@
+module src/note
+
+import std/base64::{Base64}
+import std/curve25519::{Ed25519}
+import std/digest::{SHA256}
+
+pub def verifier_key(seed : String) : String
+  public_key = Ed25519.public_key(seed)
+  id = SHA256.hexdigest("sum-staging.iyi.dev\n\x01#{public_key}")[0, 8]
+  "sum-staging.iyi.dev+#{id}+#{Base64.encode("\x01#{public_key}")}"
+end
+
+pub def sign_checkpoint(seed : String, size : Int64, root : String) : String
+  raise "invalid root hash" unless root.bytesize == 32
+  raise "invalid tree size" if size < 0
+  public_key = Ed25519.public_key(seed)
+  id = SHA256.hash_bytes("sum-staging.iyi.dev\n\x01#{public_key}")
+  message = "sum-staging.iyi.dev\n#{size}\n#{Base64.encode(root)}\n"
+  signature = Ed25519.sign(seed, message)
+  key_id = String.new(id, 0, 4)
+  "#{message}\n— sum-staging.iyi.dev #{Base64.encode("#{key_id}#{signature}")}\n"
+end

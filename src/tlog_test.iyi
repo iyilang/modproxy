@@ -1,0 +1,10 @@
+module src/tlog_test
+
+import std/base64::{Base64}
+import src/tlog::{leaf_hash, tree_hash}
+
+assert Base64.encode(tree_hash([] of String)) == "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+a = leaf_hash("abc")
+b = leaf_hash("def")
+assert Base64.encode(a) == "YJ9uNtJAVYUYjVz9dh9AfHzEan0/MUyIJwRp3eMV/NE="
+assert Base64.encode(tree_hash([a, b])) == "dcC1MowU69qwSyT3eQEdN1obVOiaP9D4QtfvRJc1yS8="

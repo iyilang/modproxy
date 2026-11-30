@@ -1,12 +1,21 @@
 module modproxy
 
-import src/gcs_rest::{GCSStore}
-import src/ingest::{Ingester}
-import src/proxy::{Proxy}
 import std/env::{ENV}
 import std/file::{File}
 import std/http::{Server, Response}
 import std/socket::{IyiSocket}
+import src/gcs_rest::{GCSStore}
+import src/ingest::{Ingester}
+import src/proxy::{Proxy}
+import src/ed25519key::{from_metadata, SecretSource}
+import src/sum::{serve}
+import src/sequence::{run}
+
+def required_env(name : String) : String
+  value = ENV[name]?
+  raise "#{name} is required" unless value && !value.empty?
+  value
+end
 
 if Program.args.size != 1
   puts "usage: modproxy proxy|sum|ingest|sequence"
@@ -38,9 +47,15 @@ when "ingest"
     failed = true if result.starts_with?("clone failed:") || result.starts_with?("conflicting ") || result.starts_with?("could not ")
   end
   exit 1 if failed
-when "sum", "sequence"
-  puts "#{Program.args[0]} is not implemented in this skeleton"
-  exit 1
+when "sum"
+  serve(GCSStore.new(required_env("SUMDB_BUCKET")), required_env("PORT").to_i)
+when "sequence"
+  key_name = required_env("SUMDB_KEY_NAME")
+  raise "SUMDB_KEY_NAME must be sum-staging.iyi.dev" unless key_name == "sum-staging.iyi.dev"
+  store = GCSStore.new(required_env("SUMDB_BUCKET"))
+  origin = required_env("PROXY_ORIGIN")
+  key = from_metadata(required_env("SUMDB_SIGNING_KEY_SECRET"), store.token)
+  run(store, key.read_seed, origin)
 else
   puts "unknown command: #{Program.args[0]}"
   exit 1

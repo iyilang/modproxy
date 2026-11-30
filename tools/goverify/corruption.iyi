@@ -1,0 +1,9 @@
+module tools/goverify/corruption
+
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/sequence::{put_immutable}
+
+store = MemoryStore.new
+put_immutable(store, "tile/8/0/000.p/1", "wrong")
+put_immutable(store, "tile/8/0/000.p/1", "expected")

@@ -1,0 +1,18 @@
+module src/sequence_recovery_test
+
+import std/base64::{Base64}
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/sequence::{append_one}
+
+store = MemoryStore.new
+seed = Base64.decode("nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=")
+first = "example.com/a v1.0.0 h2:aaaa\nexample.com/a v1.0.0/iyi.mod h2:bbbb\n"
+second = "example.com/b v1.0.0 h2:aaaa\nexample.com/b v1.0.0/iyi.mod h2:bbbb\n"
+assert store.put_if_generation("records/00000000000000000000", first, 0_i64)
+assert append_one(store, seed, second) == 1_i64
+record = store.get("records/00000000000000000000") || raise "missing reservation"
+assert record.data == first
+assert !store.get("lookup/example.com/a@v1.0.0").nil?
+assert !store.get("tile/8/data/000.p/1").nil?
+assert !store.get("tile/8/0/000.p/1").nil?

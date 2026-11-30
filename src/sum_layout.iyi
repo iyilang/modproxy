@@ -1,0 +1,22 @@
+module src/sum_layout
+
+import src/escape::{encode}
+
+pub def lookup(path : String, version : String) : String
+  "lookup/#{encode(path)}@#{version}"
+end
+
+pub def record_key(id : Int64) : String
+  value = id.to_s
+  raise "negative record_key id" if id < 0
+  raise "record_key id exceeds 20 digits" if value.size > 20
+  "records/#{"0" * (20 - value.size)}#{value}"
+end
+
+pub def tile(level : Int32, name : String) : String
+  "tile/8/#{level}/#{name}"
+end
+
+pub def data_tile(name : String) : String
+  "tile/8/data/#{name}"
+end
