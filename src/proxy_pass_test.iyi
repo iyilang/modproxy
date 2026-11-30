@@ -1,0 +1,35 @@
+module src/proxy_pass_test
+
+import src/proxy::{Proxy}
+import src/memory_store::{MemoryStore}
+import std/http::{HTTP, Server, Response}
+import std/socket::{IyiSocket}
+
+listener = IyiSocket.listen("127.0.0.1", 0)
+origin = "http://127.0.0.1:#{listener.local_port}"
+group do |g|
+  g.spawn do
+    Server.serve(listener, workers: 1) do |request|
+      if request.path == "/stop"
+        listener.close
+        Response.new(200, "stopped")
+      else
+        Response.new(200, request.path, {"Cache-Control" => "public, max-age=60"})
+      end
+    end
+    0
+  end
+  g.spawn do
+    proxy = Proxy.new(MemoryStore.new, origin)
+    ["supported", "latest", "lookup/github.com/example/pkg@v1.0.0", "tile/8/0/001"].each do |suffix|
+      result = proxy.handle("/sumdb/sum-staging.iyi.dev/#{suffix}")
+      assert result.status == 200
+      assert result.body == "/#{suffix}"
+      assert result.header("X-Robots-Tag") == "noindex, nofollow"
+      assert result.header("Cache-Control") == "public, max-age=60"
+    end
+    assert proxy.handle("/sumdb/sum-staging.iyi.dev/other").status == 404
+    HTTP.get("#{origin}/stop").or_panic
+    0
+  end
+end

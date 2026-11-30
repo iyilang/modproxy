@@ -1,0 +1,66 @@
+module src/zipfmt
+
+import std/dir::{Dir}
+import std/file::{File}
+import std/io::{Memory}
+import std/time::{Time}
+import std/zip::{ZipWriter, ZipMethod}
+
+pub ZIP_LIMIT = 30 * 1024 * 1024
+
+private def collect(root : String, prefix : String, files : Array(String)) : String
+  directory = prefix.empty? ? root : "#{root}/#{prefix}"
+  Dir.each_child(directory) do |entry|
+    next if prefix.empty? && entry == ".git"
+    return "invalid archive path" if entry == "." || entry == ".." || entry.includes?("\\") || entry.includes?("\n") || entry.includes?("\r")
+    relative = prefix.empty? ? entry : "#{prefix}/#{entry}"
+    full = "#{root}/#{relative}"
+    return "symbolic link in checkout: #{relative}" if File.symlink?(full)
+    if File.info(full, follow_symlinks: false).directory?
+      reason = collect(root, relative, files)
+      return reason unless reason.empty?
+    else
+      files << relative
+    end
+  end
+  ""
+end
+
+pub def check(root : String, path : String, version : String) : String
+  files = [] of String
+  reason = collect(root, "", files)
+  return reason unless reason.empty?
+  names = {} of String => String
+  bytes = 22_i64
+  files.each do |file|
+    relative = ""
+    file.split('/').each do |component|
+      relative = relative.empty? ? component : "#{relative}/#{component}"
+      folded = relative.downcase
+      previous = names[folded]?
+      return "case-fold collision: #{relative}" if previous && previous != relative
+      names[folded] = relative
+    end
+    name = "#{path}@#{version}/#{file}"
+    bytes += File.info("#{root}/#{file}").size + 76 + 2 * name.bytesize
+    return "zip exceeds 30 MiB" if bytes > ZIP_LIMIT
+  end
+  ""
+end
+
+pub def archive(root : String, path : String, version : String) : String
+  reason = check(root, path, version)
+  raise reason unless reason.empty?
+  files = [] of String
+  collect(root, "", files)
+  files.sort_in_place
+  io = Memory.new
+  zip = ZipWriter.new(io)
+  files.each do |file|
+    zip.add("#{path}@#{version}/#{file}", File.read("#{root}/#{file}"), ZipMethod::Stored, Time.utc(1980, 1, 1))
+  end
+  zip.finish
+  result = io.to_s
+  raise "zip exceeds 30 MiB" if result.bytesize > ZIP_LIMIT
+  result
+end

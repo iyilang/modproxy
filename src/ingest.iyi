@@ -1,0 +1,101 @@
+module src/ingest
+
+import src/gcs::{Store}
+import src/layout::{module_object, refusal}
+import src/lines::{tree_hash, manifest_hash}
+import src/zipfmt::{archive, check}
+import std/file::{File}
+import std/json::{JSON}
+import std/process::{Process}
+import std/semantic_version::{SemanticVersion}
+
+pub class Ingester(S)
+  def initialize(@store : S)
+  end
+
+  private def refuse(path : String, version : String, reason : String) : String
+    @store.put_if_generation(refusal(path, version), "{\"reason\":#{JSON.to_json(reason)}}\n", 0_i64)
+    reason
+  end
+
+  private def write_once(key : String, data : String) : Bool
+    return true if @store.put_if_generation(key, data, 0_i64)
+    current = @store.get(key)
+    !current.nil? && current.data == data
+  end
+
+  pub def ingest(path : String, version : String) : String
+    return "stored" if @store.get(module_object(path, version, "info"))
+    unless version.starts_with?("v") && SemanticVersion.valid?(version[1, version.size - 1])
+      return refuse(path, version, "not a valid module version")
+    end
+    parsed = SemanticVersion.parse(version[1, version.size - 1])
+    segments = path.split('/')
+    return refuse(path, version, "invalid module path") if segments.size < 3
+    segments.each do |part|
+      return refuse(path, version, "invalid module path") if part.empty? || part == "." || part == ".." || part.starts_with?("-")
+      part.each_char do |c|
+        unless (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+          return refuse(path, version, "invalid module path")
+        end
+      end
+    end
+    repository = path
+    tail = segments[segments.size - 1]
+    major = tail.starts_with?("v") ? tail[1, tail.size - 1].to_i? : nil
+    if major && major >= 2
+      return refuse(path, version, "version major does not match module path") unless parsed.major == major
+      repository = path[0, path.size - tail.size - 1]
+    elsif parsed.major > 1
+      return refuse(path, version, "version major does not match module path")
+    end
+    remote = "https://#{repository}.git"
+    temporary = File.tempfile("modproxy-checkout")
+    File.delete(temporary)
+    env = {"GIT_CONFIG_NOSYSTEM" => "1", "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_TERMINAL_PROMPT" => "0", "GIT_LFS_SKIP_SMUDGE" => "1", "GIT_CONFIG_COUNT" => "0", "GIT_CONFIG_PARAMETERS" => ""}
+    clone = Process.run("git", ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "clone", "--quiet", "--config", "core.autocrlf=false", "--config", "core.eol=lf", "--config", "core.symlinks=false", "--depth", "1", "--branch", version, "--", remote, temporary], env: env).or_panic
+    unless clone.success?
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return "clone failed: #{clone.stderr}"
+    end
+    manifest_file = "#{temporary}/iyi.mod"
+    unless File.exists?(manifest_file)
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return refuse(path, version, "missing iyi.mod")
+    end
+    if File.info(manifest_file).size > 16 * 1024 * 1024
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return refuse(path, version, "iyi.mod exceeds 16 MiB")
+    end
+    manifest = File.read(manifest_file)
+    unless manifest.lines.any? { |line| line.strip == "module #{path}" }
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return refuse(path, version, "iyi.mod module path does not match")
+    end
+    hash_result = Process.run("git", ["-C", temporary, "rev-parse", "HEAD"], env: env).or_panic
+    time_result = Process.run("git", ["-C", temporary, "show", "-s", "--format=%cI", "HEAD"], env: env).or_panic
+    unless hash_result.success? && time_result.success?
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return "could not read commit metadata"
+    end
+    removed = Process.run("rm", ["-rf", "--", "#{temporary}/.git"]).or_panic
+    unless removed.success?
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return "could not remove git metadata"
+    end
+    reason = check(temporary, path, version)
+    unless reason.empty?
+      Process.run("rm", ["-rf", "--", temporary]).or_panic
+      return refuse(path, version, reason)
+    end
+    zip = archive(temporary, path, version)
+    sum = tree_hash(temporary)
+    mod_sum = manifest_hash(manifest)
+    info = "{\"Version\":#{JSON.to_json(version)},\"Time\":#{JSON.to_json(time_result.stdout.strip)},\"Origin\":{\"VCS\":\"git\",\"URL\":#{JSON.to_json(remote)},\"Ref\":#{JSON.to_json("refs/tags/#{version}")},\"Hash\":#{JSON.to_json(hash_result.stdout.strip)}}}"
+    Process.run("rm", ["-rf", "--", temporary]).or_panic
+    return "conflicting stored manifest" unless write_once(module_object(path, version, "mod"), manifest)
+    return "conflicting stored archive" unless write_once(module_object(path, version, "zip"), zip)
+    return "conflicting stored info" unless write_once(module_object(path, version, "info"), info)
+    "ingested"
+  end
+end

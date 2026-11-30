@@ -1,0 +1,26 @@
+module tools/ingest_check
+
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/ingest::{Ingester}
+import src/layout::{module_object}
+import std/file::{File}
+
+if Program.args.size != 3
+  puts "usage: ingest-check MODULE VERSION ZIP"
+  exit 1
+end
+path = Program.args[0]
+version = Program.args[1]
+store = MemoryStore.new
+result = Ingester.new(store).ingest(path, version)
+unless result == "ingested"
+  puts result
+  exit 1
+end
+zip = store.get(module_object(path, version, "zip"))
+unless zip
+  puts "ingested version has no zip"
+  exit 1
+end
+File.write(Program.args[2], zip.data)
