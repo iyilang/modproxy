@@ -48,6 +48,8 @@ pub def archive_hash(path : String, version : String, archive : String, manifest
 end
 
 pub def sequence_version(store : Store, seed : String, origin : String, path : String, version : String) : Int64
+  raise "invalid module path in proxy index" if path.empty? || path.starts_with?("/") || path.ends_with?("/") || path.split("/").includes?("..") || path.split("/").includes?(".") || path.includes?("//") || path.includes?("?") || path.includes?("#") || path.includes?("%") || path.includes?("\\") || path.includes?(" ") || path.includes?("\n")
+  raise "invalid version in proxy index" if version.empty? || version.includes?("/") || version.includes?("?") || version.includes?("#") || version.includes?("%") || version.includes?("\\") || version.includes?(" ") || version.includes?("\n")
   base = "#{origin}/#{encode(path)}/@v/#{version}"
   manifest = fetch("#{base}.mod")
   archive = fetch("#{base}.zip")
