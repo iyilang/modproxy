@@ -25,7 +25,7 @@ end
 pub def handle(store : Store, method : String, path : String) : SumResponse
   return SumResponse.new(405, "method not allowed\n", "no-store") unless method == "GET" || method == "HEAD"
   return SumResponse.new(404, "not found\n", "no-store") unless path.starts_with?("/")
-  return SumResponse.new(404, "not found\n", "no-store") if path.includes?("..") || path.includes?("%") || path.includes?("\\") || path.includes?("//")
+  return SumResponse.new(404, "not found\n", "no-store") if path.split("/").includes?("..") || path.split("/").includes?(".") || path.includes?("%") || path.includes?("\\") || path.includes?("//")
   key = path[1, path.size - 1]
   valid = key == "key" || key == "latest" || key.starts_with?("lookup/") || key.starts_with?("tile/8/")
   return SumResponse.new(404, "not found\n", "no-store") unless valid
