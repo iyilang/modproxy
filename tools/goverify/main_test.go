@@ -143,6 +143,19 @@ func TestIyiFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	tampered = true
+	verifier, err := note.NewVerifier(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := checkpoint(latest, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = authenticatedHashes(tree, tileReader{server.URL, server.Client()}).ReadHashes([]int64{tlog.StoredHashIndex(0, 0)})
+	if err == nil {
+		t.Fatal("tampered tile authentication guard accepted corrupted data")
+	}
+	t.Logf("tampered tile authentication guard rejected: %v", err)
 	if err := run(record); err == nil {
 		t.Fatal("tampered iyi tile accepted")
 	} else {
@@ -156,4 +169,36 @@ func TestIyiFixture(t *testing.T) {
 	} else {
 		t.Logf("wrong iyi record rejected: %v", err)
 	}
+}
+
+func TestIyiTileGuard(t *testing.T) {
+	dir := os.Getenv("IYI_FIXTURE_DIR")
+	if dir == "" {
+		t.Skip("IYI_FIXTURE_DIR not set")
+	}
+	load := func(name string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	verifier, err := note.NewVerifier(string(load("key")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := checkpoint(load("latest"), verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tile := load("tile")
+	tile[0] ^= 1
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(tile) }))
+	defer server.Close()
+	_, err = authenticatedHashes(tree, tileReader{server.URL, server.Client()}).ReadHashes([]int64{tlog.StoredHashIndex(0, 0)})
+	if err == nil {
+		t.Fatal("tampered tile authentication guard accepted corrupted data")
+	}
+	t.Logf("tampered tile rejected: %v", err)
 }

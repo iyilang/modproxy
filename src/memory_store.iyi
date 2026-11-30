@@ -10,6 +10,12 @@ pub class MemoryStore
   def initialize
     @objects = Mutex.new { {} of String => ObjectValue }
   end
+
+  def seed(key : String, value : String, time_created : String) : Nil
+    @objects.lock do |objects|
+      objects[key] = ObjectValue.new(value, 1_i64, time_created)
+    end.or_panic
+  end
 end
 
 impl Store for MemoryStore

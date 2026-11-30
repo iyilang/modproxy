@@ -1,0 +1,26 @@
+module src/proxy_test
+
+import src/proxy::{Proxy}
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+
+store = MemoryStore.new
+store.put_if_generation("mod/github.com/!tuntii/kilim/@v/v1.0.0.mod", "module github.com/Tuntii/kilim", 0_i64)
+store.put_if_generation("mod/github.com/!tuntii/kilim/@v/v1.0.0.zip", "zip", 0_i64)
+store.put_if_generation("mod/github.com/!tuntii/kilim/@v/v1.0.0.info", "{\"Version\":\"v1.0.0\"}", 0_i64)
+store.put_if_generation("refused/github.com/!tuntii/kilim/@v/v1.0.1.json", "{\"reason\":\"too big\"}", 0_i64)
+proxy = Proxy.new(store, "http://localhost")
+prefix = "/github.com/!tuntii/kilim"
+assert proxy.handle("#{prefix}/@v/list").body == "v1.0.0\n"
+assert proxy.handle("#{prefix}/@latest").status == 200
+assert proxy.handle("#{prefix}/@v/v1.0.0.info").status == 200
+assert proxy.handle("#{prefix}/@v/v1.0.0.mod").status == 200
+assert proxy.handle("#{prefix}/@v/v1.0.0.zip").body == "zip"
+assert proxy.handle("#{prefix}/@v/v1.0.1.zip").status == 410
+assert proxy.handle("#{prefix}/@v/v1.0.2.zip").status == 404
+assert proxy.handle("#{prefix}/@v/v1.0.0.zip").header("Cache-Control") == "public, max-age=31536000, immutable, s-maxage=31536000"
+assert proxy.handle("#{prefix}/@v/list").header("X-Robots-Tag") == "noindex, nofollow"
+assert proxy.handle("/index").body.includes?("github.com/Tuntii/kilim")
+store.put_if_generation("mod/github.com/!tuntii/kilim/@v/v1.0.2.info", "{}", 0_i64)
+store.put_if_generation("mod/github.com/!tuntii/kilim/@v/v1.0.2.zip", "x" * (30 * 1024 * 1024 + 1), 0_i64)
+assert proxy.handle("#{prefix}/@v/v1.0.2.zip").status == 410

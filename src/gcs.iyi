@@ -31,4 +31,3 @@ pub trait Store
   abstract def put_if_generation(key : String, value : String, generation : Int64) : Bool
   abstract def list(prefix : String, page_token : String, limit : Int32) : ObjectPage
 end
-

@@ -19,6 +19,10 @@ import (
 	"golang.org/x/mod/sumdb/tlog"
 )
 
+func authenticatedHashes(tree tlog.Tree, tiles tileReader) tlog.HashReader {
+	return tlog.TileHashReader(tree, tiles)
+}
+
 const origin = "sum-staging.iyi.dev"
 
 type tileReader struct {
@@ -113,7 +117,7 @@ func verify(base, key, lookup string, expected []byte, previous []byte, client *
 	if lookupTree.N > tree.N || id < 0 || id >= lookupTree.N {
 		return errors.New("lookup outside checkpoint")
 	}
-	reader := tlog.TileHashReader(tree, tileReader{base, client})
+	reader := authenticatedHashes(tree, tileReader{base, client})
 	proof, err := tlog.ProveRecord(tree.N, id, reader)
 	if err != nil {
 		return err
