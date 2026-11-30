@@ -9,5 +9,7 @@ RUN iyi build modproxy.iyi -o /modproxy
 FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/* && useradd --system --uid 10001 app
 COPY --from=build /modproxy /usr/local/bin/modproxy
+WORKDIR /app
+COPY --from=build /src/corpus.txt /app/corpus.txt
 USER 10001
 ENTRYPOINT ["/usr/local/bin/modproxy"]
