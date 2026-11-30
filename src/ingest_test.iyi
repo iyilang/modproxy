@@ -22,3 +22,14 @@ assert !store.get(refusal("github.com/test/pkg/v3", "bindings/go/v0.2.0")).nil?
   entry = store.get(refusal(path, version)) || raise "refusal missing"
   assert entry.data.includes?(reason)
 end
+assert ingester.writes == 7 + 2
+before = ingester.writes
+assert ingester.ingest("github.com/test/pkg/v3", "v0.2.0") == "version major does not match module path"
+assert ingester.ingest("github.com/test/pkg/v3", "bindings/go/v0.2.0") == "not a valid module version"
+[
+  "bindings/go/v0.2.0", "bindings/go/v0.2.1", "bindings/go/v0.2.2",
+  "bindings/go/v3.0.0", "v0.2.0", "v0.2.1", "v0.2.2",
+].each do |version|
+  ingester.ingest("github.com/dethrandir/ccharts/v3", version)
+end
+assert ingester.writes == before

@@ -46,6 +46,7 @@ when "ingest"
     puts "#{fields[0]} #{fields[1]}: #{result}"
     failed = true if result.starts_with?("clone failed:") || result.starts_with?("conflicting ") || result.starts_with?("could not ")
   end
+  puts "object writes: #{ingester.writes}"
   exit 1 if failed
 when "sum"
   serve(GCSStore.new(required_env("SUMDB_BUCKET")), required_env("PORT").to_i)

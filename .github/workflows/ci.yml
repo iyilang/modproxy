@@ -60,3 +60,15 @@ jobs:
         env:
           IYI_FIXTURE_DIR: ${{ runner.temp }}/sumdb-fixture
         run: go test -v ./...
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: docker build -t modproxy:ci .
+      - name: Runtime image carries what ingest reads from its working directory
+        run: |
+          docker run --rm --entrypoint sh modproxy:ci -c 'test "$(pwd)" = /app && test -s corpus.txt && cmp corpus.txt /app/corpus.txt'
+          docker run --rm --entrypoint sh modproxy:ci -c 'id -u' | grep -qx 10001
+          cmp corpus.txt <(docker run --rm --entrypoint cat modproxy:ci /app/corpus.txt)

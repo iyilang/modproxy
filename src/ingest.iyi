@@ -10,16 +10,25 @@ import std/process::{Process}
 import std/semantic_version::{SemanticVersion}
 
 pub class Ingester(S)
+  getter writes : Int32
+
   def initialize(@store : S)
+    @writes = 0
+  end
+
+  private def put(key : String, data : String) : Bool
+    return false unless @store.put_if_generation(key, data, 0_i64)
+    @writes += 1
+    true
   end
 
   private def refuse(path : String, version : String, reason : String) : String
-    @store.put_if_generation(refusal(path, version), "{\"reason\":#{JSON.to_json(reason)}}\n", 0_i64)
+    put(refusal(path, version), "{\"reason\":#{JSON.to_json(reason)}}\n")
     reason
   end
 
   private def write_once(key : String, data : String) : Bool
-    return true if @store.put_if_generation(key, data, 0_i64)
+    return true if put(key, data)
     current = @store.get(key)
     !current.nil? && current.data == data
   end
