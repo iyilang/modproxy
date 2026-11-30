@@ -1,0 +1,31 @@
+module src/sequence_test
+
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/sequence::{reserve, put_immutable, append_one}
+import std/base64::{Base64}
+
+store = MemoryStore.new
+assert reserve(store, 0_i64, "winner") == "winner"
+assert reserve(store, 0_i64, "loser") == "winner"
+put_immutable(store, "tile", "expected")
+put_immutable(store, "tile", "expected")
+seed = Base64.decode("nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=")
+log = MemoryStore.new
+entry = "example.com/pkg v1.0.0 h2:aaaa\nexample.com/pkg v1.0.0/iyi.mod h2:bbbb\n"
+assert reserve(log, 0_i64, entry) == entry
+other = "example.com/other v1.0.0 h2:aaaa\nexample.com/other v1.0.0/iyi.mod h2:bbbb\n"
+assert append_one(log, seed, other) == 1_i64
+assert !log.get("tile/8/0/000.p/1").nil?
+assert !log.get("tile/8/data/000.p/1").nil?
+assert !log.get("lookup/example.com/pkg@v1.0.0").nil?
+assert !log.get("latest").nil?
+assert append_one(log, seed, other) == 1_i64
+i = 2
+while i < 64
+  value = "example.com/pkg#{i} v1.0.0 h2:aaaa\nexample.com/pkg#{i} v1.0.0/iyi.mod h2:bbbb\n"
+  assert append_one(log, seed, value) == i.to_i64
+  i += 1
+end
+assert !log.get("tile/8/0/000.p/64").nil?
+assert !log.get("tile/8/data/000.p/64").nil?

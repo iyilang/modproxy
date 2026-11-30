@@ -1,0 +1,8 @@
+module src/sum_layout_test
+
+import src/sum_layout::{lookup, record_key, tile, data_tile}
+
+assert lookup("github.com/Tuntii/kilim", "v0.1.0") == "lookup/github.com/!tuntii/kilim@v0.1.0"
+assert record_key(23_i64) == "records/00000000000000000023"
+assert tile(1, "001.p/3") == "tile/8/1/001.p/3"
+assert data_tile("001") == "tile/8/data/001"

@@ -1,0 +1,36 @@
+module src/sum
+
+import src/gcs::{Store}
+import std/http::{Response, Server}
+import std/socket::{IyiSocket}
+
+pub def serve(store : Store, port : Int32) : Nil
+  listener = IyiSocket.listen("0.0.0.0", port)
+  Server.serve(listener, workers: 1) do |request|
+    answer = handle(store, request.method, request.path)
+    headers = {"Cache-Control" => answer.cache_control, "X-Robots-Tag" => "noindex, nofollow"}
+    Response.new(answer.status, answer.body, headers)
+  end
+end
+
+pub struct SumResponse
+  getter status : Int32
+  getter body : String
+  getter cache_control : String
+
+  def initialize(@status : Int32, @body : String, @cache_control : String)
+  end
+end
+
+pub def handle(store : Store, method : String, path : String) : SumResponse
+  return SumResponse.new(405, "method not allowed\n", "no-store") unless method == "GET" || method == "HEAD"
+  return SumResponse.new(404, "not found\n", "no-store") unless path.starts_with?("/")
+  return SumResponse.new(404, "not found\n", "no-store") if path.includes?("..") || path.includes?("%") || path.includes?("\\") || path.includes?("//")
+  key = path[1, path.size - 1]
+  valid = key == "key" || key == "latest" || key.starts_with?("lookup/") || key.starts_with?("tile/8/")
+  return SumResponse.new(404, "not found\n", "no-store") unless valid
+  value = store.get(key)
+  return SumResponse.new(404, "not found\n", "no-store") unless value
+  cache = key == "latest" ? "public, max-age=60, s-maxage=60" : "public, max-age=31536000, immutable, s-maxage=31536000"
+  SumResponse.new(200, method == "HEAD" ? "" : value.data, cache)
+end

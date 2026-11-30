@@ -1,0 +1,7 @@
+module src/ed25519key_test
+
+import std/base64::{Base64}
+import src/ed25519key::{seed_from_pem}
+
+pem = "#{"-" * 5}BEGIN PRIVATE KEY#{"-" * 5}\nMC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g\n#{"-" * 5}END PRIVATE KEY#{"-" * 5}\n"
+assert Base64.encode(seed_from_pem(pem)) == "nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A="

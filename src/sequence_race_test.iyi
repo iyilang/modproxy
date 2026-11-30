@@ -1,0 +1,20 @@
+module src/sequence_race_test
+
+import std/base64::{Base64}
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/sequence::{append_one}
+
+store = MemoryStore.new
+seed = Base64.decode("nWGxne/9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A=")
+one = "example.com/a v1.0.0 h2:aaaa\nexample.com/a v1.0.0/iyi.mod h2:bbbb\n"
+two = "example.com/b v1.0.0 h2:aaaa\nexample.com/b v1.0.0/iyi.mod h2:bbbb\n"
+group do |g|
+  g.spawn(unit: :new) { append_one(store, seed, one) }
+  g.spawn(unit: :new) { append_one(store, seed, two) }
+end
+assert !store.get("lookup/example.com/a@v1.0.0").nil?
+assert !store.get("lookup/example.com/b@v1.0.0").nil?
+latest = store.get("latest")
+raise "missing latest" unless latest
+assert latest.data.lines[1] == "2"

@@ -1,0 +1,16 @@
+module src/sum_test
+
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/sum::{handle}
+
+store = MemoryStore.new
+assert store.put_if_generation("latest", "checkpoint", 0_i64)
+assert store.put_if_generation("tile/8/0/000.p/1", "bytes", 0_i64)
+assert handle(store, "GET", "/latest").body == "checkpoint"
+assert handle(store, "GET", "/latest").cache_control == "public, max-age=60, s-maxage=60"
+assert handle(store, "GET", "/tile/8/0/000.p/1").body == "bytes"
+assert handle(store, "HEAD", "/latest").body == ""
+assert handle(store, "GET", "/records/00000000000000000000").status == 404
+assert handle(store, "GET", "/tile/8/../../latest").status == 404
+assert handle(store, "POST", "/latest").status == 405

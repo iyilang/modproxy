@@ -1,0 +1,35 @@
+module tools/goverify/fixture
+
+import std/file::{File}
+import src/ed25519key::{seed_from_pem}
+import src/gcs::{Store}
+import src/memory_store::{MemoryStore}
+import src/note::{verifier_key}
+import src/sequence::{append_one}
+
+raise "usage: fixture KEY_PEM OUTPUT_DIR" unless Program.args.size == 2
+seed = seed_from_pem(File.read(Program.args[0]))
+dir = Program.args[1]
+store = MemoryStore.new
+selected = ""
+i = 0
+while i < 64
+  record = "example.com/pkg#{i} v1.0.0 h2:#{"a" * 64}\nexample.com/pkg#{i} v1.0.0/iyi.mod h2:#{"b" * 64}\n"
+  append_one(store, seed, record)
+  selected = record if i == 3
+  if i == 31
+    old = store.get("latest")
+    raise "missing checkpoint" unless old
+    File.write("#{dir}/old", old.data)
+  end
+  i += 1
+end
+latest = store.get("latest")
+lookup = store.get("lookup/example.com/pkg3@v1.0.0")
+tile = store.get("tile/8/0/000.p/64")
+raise "missing fixture objects" unless latest && lookup && tile
+File.write("#{dir}/latest", latest.data)
+File.write("#{dir}/lookup", lookup.data)
+File.write("#{dir}/tile", tile.data)
+File.write("#{dir}/record", selected)
+File.write("#{dir}/key", verifier_key(seed))
