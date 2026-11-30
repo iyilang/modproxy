@@ -1,0 +1,43 @@
+module src/lines
+
+import std/digest::{SHA256}
+import std/file::{File}
+import std/dir::{Dir}
+
+private def collect(root : String, prefix : String, files : Array(String)) : Nil
+  dir = prefix.empty? ? root : "#{root}/#{prefix}"
+  Dir.each_child(dir) do |entry|
+    relative = prefix.empty? ? entry : "#{prefix}/#{entry}"
+    full = "#{root}/#{relative}"
+    if File.info(full, follow_symlinks: false).directory?
+      collect(root, relative, files)
+    else
+      files << relative
+    end
+  end
+end
+
+pub def tree_hash(root : String) : String
+  files = [] of String
+  collect(root, "", files)
+  files.sort_in_place
+  digest = SHA256.new
+  files.each do |relative|
+    raise "file name contains a line break: #{relative.inspect}" if relative.includes?("\n")
+    full = "#{root}/#{relative}"
+    if File.symlink?(full)
+      bytes = File.readlink(full)
+      kind = "l"
+    else
+      bytes = File.read(full)
+      kind = "f"
+    end
+    digest.update("#{SHA256.hexdigest(bytes)} #{kind} #{relative}\n")
+  end
+  "h2:#{digest.hexfinal}"
+end
+
+pub def manifest_hash(text : String) : String
+  digest = SHA256.hexdigest(text)
+  "h2:#{SHA256.hexdigest("#{digest} f iyi.mod\n")}"
+end

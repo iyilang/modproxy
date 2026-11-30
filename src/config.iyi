@@ -1,0 +1,15 @@
+module src/config
+
+import std/env::{ENV}
+
+pub struct Config
+  getter proxy_bucket : String
+  getter sum_bucket : String
+
+  def initialize(@proxy_bucket : String, @sum_bucket : String)
+  end
+end
+
+pub def load : Config
+  Config.new(ENV["PROXY_BUCKET"], ENV["SUM_BUCKET"])
+end
