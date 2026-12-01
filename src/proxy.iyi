@@ -81,7 +81,8 @@ pub class Proxy(S)
   def handle(path : String, query : String = "") : Response
     if path.starts_with?("/sumdb/sum-staging.iyi.dev/")
       suffix = path["/sumdb/sum-staging.iyi.dev".size, path.size - "/sumdb/sum-staging.iyi.dev".size]
-      return response(404, "not found\n") unless suffix == "/supported" || suffix == "/latest" || suffix.starts_with?("/lookup/") || suffix.starts_with?("/tile/")
+      return response(200, "", "public, max-age=3600, s-maxage=3600") if suffix == "/supported"
+      return response(404, "not found\n") unless suffix == "/latest" || suffix.starts_with?("/lookup/") || suffix.starts_with?("/tile/")
       remote = HTTP.get("#{@sum_origin}#{suffix}").or_panic
       result = response(remote.status, remote.body, remote.header("Cache-Control") || "no-store")
       if content_type = remote.header("Content-Type")
