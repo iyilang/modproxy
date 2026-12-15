@@ -7,6 +7,10 @@ on:
 
 jobs:
   test:
+    # No cloud trust found in this repository.
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -20,11 +24,19 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v${IYI_VERSION}/install.sh | IYI_PREFIX="$HOME/.iyi" sh
           echo "$HOME/.iyi/bin" >> "$GITHUB_PATH"
+      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
       - run: iyi test -p 1
+        shell: stoop sh {0}
       - run: iyi fmt --check
+        shell: stoop sh {0}
       - run: iyi vet modproxy.iyi
+        shell: stoop sh {0}
   equality:
     runs-on: ubuntu-24.04
+    # No cloud trust found in this repository.
+    permissions:
+      contents: read
+      id-token: write
     env:
       IYI_VERSION: 0.22.0
     steps:
@@ -33,12 +45,17 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v${IYI_VERSION}/install.sh | IYI_PREFIX="$HOME/.iyi" sh
           echo "$HOME/.iyi/bin" >> "$GITHUB_PATH"
+      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
       - run: bash tools/equality.sh
+        shell: stoop sh {0}
       - run: bash tools/corpus-equality.sh
+        shell: stoop sh {0}
   goverify:
     runs-on: ubuntu-24.04
+    # No cloud trust found in this repository.
     permissions:
       contents: read
+      id-token: write
     env:
       IYI_VERSION: 0.22.0
     steps:
@@ -55,7 +72,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sumdb-fixture"
           openssl genpkey -algorithm Ed25519 -out "$RUNNER_TEMP/sumdb-fixture/key.pem"
           iyi run tools/goverify/fixture.iyi -- "$RUNNER_TEMP/sumdb-fixture/key.pem" "$RUNNER_TEMP/sumdb-fixture"
+      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
       - name: Verify signed log and proofs
+        shell: stoop sh {0}
         working-directory: tools/goverify
         env:
           IYI_FIXTURE_DIR: ${{ runner.temp }}/sumdb-fixture
@@ -66,7 +85,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      # The build populates Docker's image store for the following runtime check.
       - run: docker build -t modproxy:ci .
+      # Docker commands use a daemon outside stoop's traced process tree.
       - name: Runtime image carries what ingest reads from its working directory
         run: |
           docker run --rm --entrypoint sh modproxy:ci -c 'test "$(pwd)" = /app && test -s corpus.txt && cmp corpus.txt /app/corpus.txt'
