@@ -24,7 +24,7 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v${IYI_VERSION}/install.sh | IYI_PREFIX="$HOME/.iyi" sh
           echo "$HOME/.iyi/bin" >> "$GITHUB_PATH"
-      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+      - uses: jwaldrip/stoop@fa95fd8daf56ee4ce8a46ba8b9eb71eb43e8dfa3 # v0.17.1
         with:
           scope: ci
           matrix: ${{ matrix.os }}
@@ -48,7 +48,7 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v${IYI_VERSION}/install.sh | IYI_PREFIX="$HOME/.iyi" sh
           echo "$HOME/.iyi/bin" >> "$GITHUB_PATH"
-      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+      - uses: jwaldrip/stoop@fa95fd8daf56ee4ce8a46ba8b9eb71eb43e8dfa3 # v0.17.1
         with:
           scope: ci
       - run: bash tools/equality.sh
@@ -77,7 +77,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sumdb-fixture"
           openssl genpkey -algorithm Ed25519 -out "$RUNNER_TEMP/sumdb-fixture/key.pem"
           iyi run tools/goverify/fixture.iyi -- "$RUNNER_TEMP/sumdb-fixture/key.pem" "$RUNNER_TEMP/sumdb-fixture"
-      - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+      - uses: jwaldrip/stoop@fa95fd8daf56ee4ce8a46ba8b9eb71eb43e8dfa3 # v0.17.1
         with:
           scope: ci
       - name: Verify signed log and proofs
