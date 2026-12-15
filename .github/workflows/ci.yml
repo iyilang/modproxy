@@ -27,6 +27,7 @@ jobs:
       - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
         with:
           scope: ci
+          matrix: ${{ matrix.os }}
       - run: iyi test -p 1
         shell: stoop sh {0}
       - run: iyi fmt --check
