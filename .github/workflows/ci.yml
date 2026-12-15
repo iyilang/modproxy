@@ -25,6 +25,8 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v${IYI_VERSION}/install.sh | IYI_PREFIX="$HOME/.iyi" sh
           echo "$HOME/.iyi/bin" >> "$GITHUB_PATH"
       - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+        with:
+          scope: ci
       - run: iyi test -p 1
         shell: stoop sh {0}
       - run: iyi fmt --check
@@ -46,6 +48,8 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/iyilang/iyi/v${IYI_VERSION}/install.sh | IYI_PREFIX="$HOME/.iyi" sh
           echo "$HOME/.iyi/bin" >> "$GITHUB_PATH"
       - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+        with:
+          scope: ci
       - run: bash tools/equality.sh
         shell: stoop sh {0}
       - run: bash tools/corpus-equality.sh
@@ -73,6 +77,8 @@ jobs:
           openssl genpkey -algorithm Ed25519 -out "$RUNNER_TEMP/sumdb-fixture/key.pem"
           iyi run tools/goverify/fixture.iyi -- "$RUNNER_TEMP/sumdb-fixture/key.pem" "$RUNNER_TEMP/sumdb-fixture"
       - uses: jwaldrip/stoop@3ee92eb59799621effc4717461ef85944ed4af78 # v0.17.0
+        with:
+          scope: ci
       - name: Verify signed log and proofs
         shell: stoop sh {0}
         working-directory: tools/goverify
