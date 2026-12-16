@@ -1,5 +1,7 @@
 # modproxy
 
+[![Net CI time saved in this repository over the last 30 days](https://metrics.stoop.build/b/bty2dywywee76a5p4hohifrko7.svg)](https://stoop.build/docs/privacy.html#totals)
+
 An iyi module proxy and checksum database. This repository is for staging only; staging responses must be marked noindex.
 
 The R6 equality gate compares canonical h2 checksum lines against iyi 0.22.0 before proxy output can be trusted.
