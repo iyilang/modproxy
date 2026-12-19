@@ -1,6 +1,6 @@
 # modproxy
 
-[![Net CI time saved in this repository over the last 30 days](https://metrics.stoop.build/b/bty2dywywee76a5p4hohifrko7.svg)](https://github.com/iyilang/modproxy/actions/workflows/stoop-report.yml)
+[![Net CI time saved in this repository over the last 30 days](https://metrics.stoop.build/b/bty2dywywee76a5p4hohifrko7.svg)](https://reports.stoop.build/iyilang/modproxy)
 
 An iyi module proxy and checksum database. This repository is for staging only; staging responses must be marked noindex.
 
